@@ -396,6 +396,7 @@ All chat tools (`list_chats`, `get_chat`, `get_direct_chat_by_contact`,
   "last_message_time": "2024-01-15T10:30:00+00:00",
   "last_message": "hello world",       // null when include_last_message=false
   "last_sender": "1234567890",         // null when include_last_message=false
+  "last_sender_name": "Alice",         // contact name, "Me", or the bare number; null with last_sender
   "last_is_from_me": false,
   "last_read_time": "2024-01-15T09:00:00+00:00", // how far the chat is read
   "unread": true                       // last message is inbound and unread

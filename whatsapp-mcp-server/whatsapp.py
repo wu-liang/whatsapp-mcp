@@ -179,6 +179,26 @@ def msg_to_dict(message: Message, include_sender_name: bool = True) -> dict[str,
     }
 
 
+def _sender_display_name(sender_jid: str | None, is_from_me: bool | None = False) -> str | None:
+    """Return a contact name for a sender, or the bare number when none is known.
+
+    Phone JIDs and LID JIDs both resolve through get_sender_name (LIDs map to
+    the phone JID via whatsmeow_lid_map first). Unknown senders fall back to
+    the phone number, or to the bare LID when no phone mapping exists.
+    """
+    if is_from_me:
+        return "Me"
+    if not sender_jid:
+        return None
+    bare = sender_jid.split("@")[0]
+    resolved = get_sender_name(sender_jid)
+    if resolved and resolved not in (sender_jid, bare):
+        return resolved
+    if sender_jid.endswith("@lid"):
+        return _resolve_lid_to_phone(bare) or bare
+    return bare
+
+
 def chat_to_dict(chat: "Chat") -> dict[str, Any]:
     """Convert a Chat dataclass to a dictionary for JSON serialization."""
     return {
@@ -188,6 +208,7 @@ def chat_to_dict(chat: "Chat") -> dict[str, Any]:
         "last_message_time": chat.last_message_time.isoformat() if chat.last_message_time else None,
         "last_message": chat.last_message,
         "last_sender": chat.last_sender,
+        "last_sender_name": _sender_display_name(chat.last_sender, chat.last_is_from_me),
         "last_is_from_me": chat.last_is_from_me,
         "last_read_time": chat.last_read_time.isoformat() if chat.last_read_time else None,
         "unread": chat.unread,
@@ -229,6 +250,15 @@ def _last_message_join(chat_alias: str, msg_alias: str) -> str:
     """
 
 
+def _connect_whatsmeow_db() -> sqlite3.Connection:
+    """Open whatsapp.db read-only.
+
+    whatsmeow owns this store. The MCP server only reads contact names and the
+    LID map from it, so it must never take a write lock or create the file.
+    """
+    return sqlite3.connect(Path(WHATSMEOW_DB_PATH).resolve().as_uri() + "?mode=ro", uri=True)
+
+
 def _sender_aliases(value: str) -> list[str]:
     # messages.sender is written inconsistently: the same contact may appear as
     # bare phone ("13232432100"), full phone JID ("13232432100@s.whatsapp.net"),
@@ -240,7 +270,7 @@ def _sender_aliases(value: str) -> list[str]:
     lid: str | None = None
     if os.path.isfile(WHATSMEOW_DB_PATH):
         try:
-            conn = sqlite3.connect(WHATSMEOW_DB_PATH)
+            conn = _connect_whatsmeow_db()
             try:
                 row = conn.execute("SELECT lid FROM whatsmeow_lid_map WHERE pn = ?", (bare,)).fetchone()
                 if row:
@@ -280,7 +310,7 @@ def _resolve_lid_to_phone(lid_or_jid: str) -> str | None:
     # Extract the numeric part from JID-style strings (e.g. '35047067385985@lid')
     lid = lid_or_jid.split("@")[0] if "@" in lid_or_jid else lid_or_jid
     try:
-        conn = sqlite3.connect(WHATSMEOW_DB_PATH)
+        conn = _connect_whatsmeow_db()
         cursor = conn.cursor()
         cursor.execute("SELECT pn FROM whatsmeow_lid_map WHERE lid = ? LIMIT 1", (lid,))
         row = cursor.fetchone()
@@ -320,7 +350,7 @@ def _resolve_name_from_whatsmeow(jid: str) -> str | None:
             return None
 
     try:
-        conn = sqlite3.connect(WHATSMEOW_DB_PATH)
+        conn = _connect_whatsmeow_db()
         cursor = conn.cursor()
         # whatsmeow_contacts columns: our_jid, their_jid, first_name, full_name, push_name, business_name
         cursor.execute(
@@ -899,7 +929,7 @@ def search_contacts(query: str) -> list[dict[str, Any]]:
     # 2) Search whatsmeow contact store (whatsapp.db)
     if os.path.exists(WHATSMEOW_DB_PATH):
         try:
-            conn2 = sqlite3.connect(WHATSMEOW_DB_PATH)
+            conn2 = _connect_whatsmeow_db()
             cursor2 = conn2.cursor()
             cursor2.execute(
                 """

@@ -247,7 +247,9 @@ def list_chats(
 
     Returns:
         Chat dictionaries with jid, name, is_group, last_message_time, last_message,
-        last_sender, last_is_from_me, last_read_time and unread. `last_read_time` is
+        last_sender, last_sender_name, last_is_from_me, last_read_time and unread.
+        `last_sender_name` is the contact name of `last_sender` ("Me" for your own
+        message, the bare number when no name is known). `last_read_time` is
         how far the chat has been read on any device (null if never reported); `unread`
         is true when the last message is inbound and newer than that marker, so chats
         already read on the phone are not reported as unread. Numeric fallback names
